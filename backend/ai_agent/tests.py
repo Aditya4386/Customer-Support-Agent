@@ -128,3 +128,30 @@ class AIAgentTests(SimpleTestCase):
         res = service.generate_reply("How do I install VS Code extensions?")
         self.assertEqual(res.provider, "fallback_kb")
         self.assertFalse(res.needs_handoff)
+
+    @patch("google.genai.Client")
+    def test_gemini_stream_strips_split_handoff_marker(self, mock_client_cls):
+        mock_client = MagicMock()
+        mock_client_cls.return_value = mock_client
+        mock_client.models.generate_content_stream.return_value = [
+            SimpleNamespace(text="I will connect you to a human agent. [NEEDS_"),
+            SimpleNamespace(text="HANDOFF]"),
+        ]
+
+        service = AIAgentService()
+        service.api_key = "test-gemini-key"
+        chunks = []
+        final = None
+        for delta, response in service.stream_reply("My corporate invoice failed"):
+            if delta:
+                chunks.append(delta)
+            if response is not None:
+                final = response
+
+        combined = "".join(chunks)
+        self.assertNotIn("[NEEDS_HANDOFF]", combined)
+        self.assertIsNotNone(final)
+        self.assertTrue(final.needs_handoff)
+        self.assertEqual(final.provider, "gemini")
+        self.assertTrue(final.metadata.get("streamed"))
+        self.assertNotIn("[NEEDS_HANDOFF]", final.content)

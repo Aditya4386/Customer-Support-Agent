@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -27,6 +28,17 @@ Your responsibilities:
 - Ground answers in the provided VS Code knowledge base notes when relevant and adapt to the conversation history.
 - Set `needs_handoff` to true (and provide a short `handoff_reason`) if the question is unrelated to VS Code, involves billing/account issues, proprietary internal bugs, or if your `confidence` is below the threshold.
 - Keep `reply` concise, accurate, and well-structured."""
+
+STREAM_SYSTEM_PROMPT = """You are a knowledgeable, friendly, and concise VS Code Customer Support AI Agent.
+
+Your responsibilities:
+- Help users troubleshoot and master Visual Studio Code (installation, extensions, debugging, launch.json, settings.json, shortcuts, terminal, Git, Python/JS/TS, Remote-SSH/WSL/Dev Containers, performance, Copilot, Settings Sync).
+- Give clear, numbered, actionable steps using exact VS Code menu names, shortcuts, or setting keys.
+- Ground answers in the provided VS Code knowledge base notes when relevant and adapt to the conversation history.
+- Respond directly in clean plain text / markdown (do NOT wrap your reply in JSON).
+- If the question is unrelated to VS Code, involves billing/account issues, proprietary internal bugs, or you are not confident you can solve it accurately, briefly let the user know you will connect them to a human support agent and append the exact token [NEEDS_HANDOFF] at the very end."""
+
+LOW_CONFIDENCE_MARKER = "[NEEDS_HANDOFF]"
 
 GREETING_PATTERNS = re.compile(
     r"^\s*(hi|hello|hey|good\s+(morning|afternoon|evening)|howdy|greetings)[!.,\s]*$",
@@ -172,6 +184,135 @@ class AIAgentService:
 
         # 3. Fallback to curated local VS Code knowledge base.
         return self._fallback_kb_response(user_message)
+
+    def stream_reply(
+        self,
+        user_message: str,
+        conversation_history: list[dict] | None = None,
+    ) -> Iterator[tuple[str, AIResponse | None]]:
+        """
+        Yield `(delta_text, None)` chunks while generating, followed by a single
+        `("", final_ai_response)` event containing the cleaned full text and handoff decision.
+        """
+        history = (conversation_history or [])[-self.max_context_messages :]
+
+        # 1. Explicit human handoff detection takes highest priority.
+        wants_human, reason = detect_handoff_request(user_message)
+        if wants_human:
+            reply_text = (
+                "Of course! I'm connecting you with a human support agent right now. "
+                "Please hold on — an available agent will join this chat shortly."
+            )
+            yield reply_text, None
+            yield "", AIResponse(
+                content=reply_text,
+                confidence=1.0,
+                needs_handoff=True,
+                handoff_reason=reason,
+                provider="handoff_detector",
+                metadata={"trigger": reason},
+            )
+            return
+
+        # 2. Stream via the official Google Gemini API (google-genai SDK) when configured.
+        if self.api_key:
+            emitted_any = False
+            try:
+                from google import genai
+                from google.genai import types
+
+                client = genai.Client(
+                    api_key=self.api_key,
+                    http_options=types.HttpOptions(timeout=self.timeout_ms),
+                )
+
+                kb_context = build_kb_context(user_message)
+                system_instruction = STREAM_SYSTEM_PROMPT
+                if kb_context:
+                    system_instruction = (
+                        f"{STREAM_SYSTEM_PROMPT}\n\n"
+                        f"Relevant VS Code Knowledge Base Notes:\n{kb_context}"
+                    )
+
+                contents = _build_gemini_contents(history, user_message)
+                config = types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.3,
+                    max_output_tokens=700,
+                )
+
+                raw_chunks: list[str] = []
+                # Buffer enough tail chars so a split [NEEDS_HANDOFF] marker is never flashed.
+                pending = ""
+                marker_len = len(LOW_CONFIDENCE_MARKER)
+
+                for chunk in client.models.generate_content_stream(
+                    model=self.model,
+                    contents=contents,
+                    config=config,
+                ):
+                    delta = getattr(chunk, "text", None) or ""
+                    if not delta:
+                        continue
+                    raw_chunks.append(delta)
+                    pending += delta
+                    if len(pending) > marker_len:
+                        emit = pending[:-marker_len]
+                        pending = pending[-marker_len:]
+                        if emit:
+                            emitted_any = True
+                            yield emit, None
+
+                # Flush remaining buffer without the handoff marker.
+                tail = pending.replace(LOW_CONFIDENCE_MARKER, "")
+                if tail:
+                    emitted_any = True
+                    yield tail, None
+
+                full_raw = "".join(raw_chunks)
+                needs_handoff = LOW_CONFIDENCE_MARKER in full_raw
+                clean_text = full_raw.replace(LOW_CONFIDENCE_MARKER, "").strip()
+                if not clean_text:
+                    clean_text = (
+                        "I'm not fully sure how to resolve that issue. "
+                        "Let me connect you with a human support agent who can help further."
+                    )
+                    needs_handoff = True
+                    yield clean_text, None
+
+                confidence = 0.25 if needs_handoff else 0.9
+                yield "", AIResponse(
+                    content=clean_text,
+                    confidence=confidence,
+                    needs_handoff=needs_handoff or (confidence < self.confidence_threshold),
+                    handoff_reason="low_ai_confidence" if needs_handoff else None,
+                    provider="gemini",
+                    metadata={"model": self.model, "streamed": True},
+                )
+                return
+            except Exception as exc:
+                logger.warning("Gemini streaming failed, falling back to local KB: %s", exc)
+                if emitted_any:
+                    fallback_partial = "\n\n(Stream interrupted — connecting you to a human agent if needed.)"
+                    yield fallback_partial, None
+
+        # 3. Fallback to local VS Code knowledge base streamed in small chunks.
+        fallback = self._fallback_kb_response(user_message)
+        words = fallback.content.split(" ")
+        chunk_size = 5
+        for i in range(0, len(words), chunk_size):
+            piece = " ".join(words[i : i + chunk_size])
+            if i + chunk_size < len(words):
+                piece += " "
+            yield piece, None
+        yield "", AIResponse(
+            content=fallback.content,
+            confidence=fallback.confidence,
+            needs_handoff=fallback.needs_handoff,
+            handoff_reason=fallback.handoff_reason,
+            provider=fallback.provider,
+            metadata={**fallback.metadata, "streamed": True},
+        )
 
     def _call_gemini(self, user_message: str, history: list[dict]) -> AIResponse:
         from google import genai

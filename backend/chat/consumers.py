@@ -1,16 +1,20 @@
 """Django Channels WebSocket consumers for real-time chat and admin alerts."""
+import asyncio
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth import get_user_model
 
+from ai_agent.service import ai_agent_service
+
 from .models import ChatSession, Message
 from .services import (
     ADMIN_NOTIFICATION_GROUP,
-    process_incoming_message,
+    save_user_message_for_stream,
     session_group_name,
     trigger_handoff,
 )
@@ -155,16 +159,110 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
 
-        # process_incoming_message saves to DB and broadcasts new_message / AI reply / handoff.
-        result = await self._process_message(
+        # 1. Persist and immediately broadcast the user's message before generating AI reply.
+        saved = await self._save_message(
             session_id=self.session_id,
             user=self.user,
             content=content,
             message_type=message_type,
             metadata=metadata,
         )
-        if result is None:
+        if saved is None:
             await self._send_error("Chat session not found or access denied.")
+            return
+
+        _, should_stream_ai, history = saved
+        if should_stream_ai:
+            # 2. Stream AI chunks asynchronously so the WebSocket stays responsive.
+            asyncio.create_task(
+                self._stream_ai_reply(
+                    session_id=self.session_id,
+                    requested_by=self.user,
+                    user_message=content,
+                    history=history,
+                )
+            )
+
+    async def _stream_ai_reply(self, session_id: str, requested_by, user_message: str, history: list[dict]):
+        temp_message_id = str(uuid.uuid4())
+        created_at = datetime.now(timezone.utc).isoformat()
+        room = session_group_name(session_id)
+
+        await self.channel_layer.group_send(
+            room,
+            {
+                "type": "chat.event",
+                "event": "ai_stream_start",
+                "data": {
+                    "message_id": temp_message_id,
+                    "session_id": session_id,
+                    "sender_type": "ai",
+                    "sender_name": "VS Code AI Assistant",
+                    "created_at": created_at,
+                },
+            },
+        )
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+
+        def _produce():
+            try:
+                for delta, final_response in ai_agent_service.stream_reply(
+                    user_message=user_message,
+                    conversation_history=history,
+                ):
+                    loop.call_soon_threadsafe(queue.put_nowait, (delta, final_response))
+            except Exception as exc:
+                logger.exception("Error while streaming AI reply: %s", exc)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        producer_task = loop.run_in_executor(None, _produce)
+        final_ai = None
+
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            delta, final_response = item
+            if delta:
+                await self.channel_layer.group_send(
+                    room,
+                    {
+                        "type": "chat.event",
+                        "event": "ai_stream_chunk",
+                        "data": {
+                            "message_id": temp_message_id,
+                            "session_id": session_id,
+                            "chunk": delta,
+                        },
+                    },
+                )
+            if final_response is not None:
+                final_ai = final_response
+
+        await producer_task
+
+        if final_ai is not None:
+            saved_ai = await self._persist_ai_message(
+                session_id=session_id,
+                requested_by=requested_by,
+                ai_result=final_ai,
+            )
+            if saved_ai:
+                await self.channel_layer.group_send(
+                    room,
+                    {
+                        "type": "chat.event",
+                        "event": "ai_stream_end",
+                        "data": {
+                            "message_id": temp_message_id,
+                            "session_id": session_id,
+                            "message": saved_ai,
+                        },
+                    },
+                )
 
     async def _handle_typing(self, is_typing: bool):
         user_summary = self._user_summary(self.user)
@@ -246,20 +344,59 @@ class ChatConsumer(AsyncWebsocketConsumer):
         return user.is_admin_role or session.user_id == user.id
 
     @database_sync_to_async
-    def _process_message(self, session_id: str, user, content: str, message_type: str, metadata: dict):
+    def _save_message(self, session_id: str, user, content: str, message_type: str, metadata: dict):
         try:
             session = ChatSession.objects.select_related("user", "agent").get(id=session_id)
         except ChatSession.DoesNotExist:
             return None
         if not (user.is_admin_role or session.user_id == user.id):
             return None
-        return process_incoming_message(
+        return save_user_message_for_stream(
             session=session,
             sender=user,
             content=content,
             message_type=message_type,
             metadata=metadata,
         )
+
+    @database_sync_to_async
+    def _persist_ai_message(self, session_id: str, requested_by, ai_result):
+        from .serializers import MessageSerializer
+
+        try:
+            session = ChatSession.objects.select_related("user", "agent").get(id=session_id)
+        except ChatSession.DoesNotExist:
+            return None
+
+        message = Message.objects.create(
+            session=session,
+            sender=None,
+            content=ai_result.content,
+            message_type=Message.MessageType.TEXT,
+            metadata={
+                "sender_type": "ai",
+                "is_ai": True,
+                "confidence": ai_result.confidence,
+                "provider": ai_result.provider,
+                "needs_handoff": ai_result.needs_handoff,
+                **ai_result.metadata,
+            },
+        )
+        from django.utils import timezone as dj_timezone
+
+        session.updated_at = dj_timezone.now()
+        session.save(update_fields=["updated_at"])
+
+        serialized = json.loads(json.dumps(MessageSerializer(message).data, default=str))
+
+        if ai_result.needs_handoff:
+            trigger_handoff(
+                session=session,
+                requested_by=requested_by,
+                reason=ai_result.handoff_reason or "low_ai_confidence",
+            )
+
+        return serialized
 
     @database_sync_to_async
     def _request_handoff(self, session_id: str, user, reason: str) -> bool:

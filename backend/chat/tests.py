@@ -189,15 +189,20 @@ class ChatWebSocketTests(TransactionTestCase):
         self.assertFalse(connected)
         self.assertEqual(close_code, 4003)
 
-    @patch("chat.services.ai_agent_service.generate_reply")
-    async def test_chat_events_end_to_end(self, mock_ai):
-        mock_ai.return_value = AIResponse(
-            content="Open Extensions with Ctrl+Shift+X.",
-            confidence=0.95,
-            needs_handoff=False,
-            provider="gemini",
-            metadata={"model": "gemini-3.1-flash-lite"},
-        )
+    @patch("chat.consumers.ai_agent_service.stream_reply")
+    async def test_chat_events_end_to_end(self, mock_stream):
+        def fake_stream(user_message, conversation_history=None):
+            yield "Open Extensions ", None
+            yield "with Ctrl+Shift+X.", None
+            yield "", AIResponse(
+                content="Open Extensions with Ctrl+Shift+X.",
+                confidence=0.95,
+                needs_handoff=False,
+                provider="gemini",
+                metadata={"model": "gemini-3.1-flash-lite", "streamed": True},
+            )
+
+        mock_stream.side_effect = fake_stream
         user_comm = WebsocketCommunicator(
             self.app, f"/ws/chat/{self.session.id}/?token={self.user_token}"
         )
@@ -224,19 +229,28 @@ class ChatWebSocketTests(TransactionTestCase):
         self.assertEqual(typing_off["event"], "user_typing")
         self.assertFalse(typing_off["data"]["is_typing"])
 
-        # Send message using frontend {type, payload} envelope -> user message + AI reply broadcasted
+        # Send message using frontend {type, payload} envelope -> instant user message + streamed AI reply
         await user_comm.send_json_to(
             {"type": "send_message", "payload": {"content": "How do I manage VS Code extensions?"}}
         )
         msg_user = await user_comm.receive_json_from(timeout=5)
-        msg_ai = await user_comm.receive_json_from(timeout=5)
+        stream_start = await user_comm.receive_json_from(timeout=5)
+        stream_chunk_1 = await user_comm.receive_json_from(timeout=5)
+        stream_chunk_2 = await user_comm.receive_json_from(timeout=5)
+        stream_end = await user_comm.receive_json_from(timeout=5)
+
         self.assertEqual(msg_user["event"], "new_message")
         self.assertEqual(msg_user["type"], "new_message")
         self.assertEqual(msg_user["data"]["message"]["sender_type"], "user")
         self.assertEqual(msg_user["payload"]["sender_type"], "user")
-        self.assertEqual(msg_ai["event"], "new_message")
-        self.assertEqual(msg_ai["data"]["message"]["sender_type"], "ai")
-        self.assertEqual(msg_ai["payload"]["sender_type"], "ai")
+        self.assertEqual(stream_start["event"], "ai_stream_start")
+        self.assertEqual(stream_chunk_1["event"], "ai_stream_chunk")
+        self.assertEqual(stream_chunk_1["data"]["chunk"], "Open Extensions ")
+        self.assertEqual(stream_chunk_2["event"], "ai_stream_chunk")
+        self.assertEqual(stream_chunk_2["data"]["chunk"], "with Ctrl+Shift+X.")
+        self.assertEqual(stream_end["event"], "ai_stream_end")
+        self.assertEqual(stream_end["data"]["message"]["sender_type"], "ai")
+        self.assertEqual(stream_end["data"]["message"]["content"], "Open Extensions with Ctrl+Shift+X.")
 
         # Request handoff -> session event + admin notification
         await user_comm.send_json_to(

@@ -191,6 +191,44 @@ def resolve_session(session: ChatSession, resolved_by) -> dict:
     return session_data
 
 
+def save_user_message_for_stream(
+    session: ChatSession,
+    sender,
+    content: str,
+    message_type: str = Message.MessageType.TEXT,
+    metadata: dict | None = None,
+) -> tuple[dict, bool, list[dict]]:
+    """
+    Persist and broadcast the incoming user/agent message immediately, returning
+    `(user_msg_data, should_stream_ai, conversation_history)` so the consumer can
+    stream the AI reply separately without delaying the user's message.
+    """
+    if (
+        session.title == "New Support Chat"
+        and not sender.is_admin_role
+        and not session.messages.exists()
+    ):
+        session.title = content[:60] + ("..." if len(content) > 60 else "")
+        session.save(update_fields=["title", "updated_at"])
+
+    _, user_msg_data = create_message_and_broadcast(
+        session=session,
+        sender=sender,
+        content=content,
+        message_type=message_type,
+        metadata=metadata,
+    )
+
+    should_stream_ai = (
+        session.is_ai_handled
+        and not sender.is_admin_role
+        and message_type == Message.MessageType.TEXT
+        and session.status in {ChatSession.Status.ACTIVE, ChatSession.Status.WAITING}
+    )
+    history = build_ai_conversation_history(session) if should_stream_ai else []
+    return user_msg_data, should_stream_ai, history
+
+
 def process_incoming_message(
     session: ChatSession,
     sender,
