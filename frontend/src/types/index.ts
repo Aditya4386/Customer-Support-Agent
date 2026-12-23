@@ -87,9 +87,21 @@ export interface PaginatedResponse<T> {
   results: T[];
 }
 
+export type WebSocketEventType =
+  | 'new_message'
+  | 'ai_stream_start'
+  | 'ai_stream_chunk'
+  | 'ai_stream_end'
+  | 'user_typing'
+  | 'user_joined'
+  | 'user_left'
+  | 'session_status_changed'
+  | 'agent_assigned'
+  | 'error';
+
 export interface WebSocketMessage {
-  type?: 'new_message' | 'user_typing' | 'user_joined' | 'user_left' | 'session_status_changed' | 'agent_assigned' | 'error';
-  event?: 'new_message' | 'user_typing' | 'user_joined' | 'user_left' | 'session_status_changed' | 'agent_assigned' | 'error';
+  type?: WebSocketEventType;
+  event?: WebSocketEventType;
   payload?: unknown;
   data?: Record<string, unknown>;
 }

@@ -10,56 +10,81 @@ interface SessionListProps {
   isLoading?: boolean;
   emptyMessage?: string;
   showAgent?: boolean;
+  titleOnly?: boolean;
 }
 
-  export const SessionList = ({
-    sessions,
-    currentUser,
-    onSelect,
-    selectedSessionId,
-    isLoading = false,
-    emptyMessage = 'No conversations yet',
-    showAgent = false,
-  }: SessionListProps) => {
-    if (isLoading) {
-      return (
+export const SessionList = ({
+  sessions,
+  currentUser,
+  onSelect,
+  selectedSessionId,
+  isLoading = false,
+  emptyMessage = 'No conversations yet',
+  showAgent = false,
+  titleOnly = false,
+}: SessionListProps) => {
+  if (isLoading) {
+    return (
       <div className="space-y-2 p-2">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="h-16 bg-gray-200 dark:bg-gray-700 rounded-lg animate-pulse" />
+          <div
+            key={i}
+            className={`${titleOnly ? 'h-10' : 'h-16'} bg-gray-200 dark:bg-gray-700 rounded-lg animate-pulse`}
+          />
         ))}
       </div>
-          );
+    );
   }
 
-          if (sessions.length === 0) {
+  if (sessions.length === 0) {
     return (
-            <div className="flex flex-col items-center justify-center py-12 px-4 text-center text-gray-500 dark:text-gray-400">
-              <p className="text-sm font-medium">{emptyMessage}</p>
-            </div>
-            );
+      <div className="flex flex-col items-center justify-center py-12 px-4 text-center text-gray-500 dark:text-gray-400">
+        <p className="text-sm font-medium">{emptyMessage}</p>
+      </div>
+    );
   }
 
-            return (
-            <div className="space-y-1 overflow-y-auto">
-              {sessions.map((session) => {
-                const isCustomerView = String(session.user.id) === String(currentUser.id);
-                const displayName = isCustomerView
-                  ? session.title || 'New Support Chat'
-                  : session.user.name || session.user.email;
-                const isSelected = session.id === selectedSessionId;
-                const lastMessage = session.last_message;
+  return (
+    <div className="space-y-1 overflow-y-auto">
+      {sessions.map((session) => {
+        const isCustomerView = String(session.user.id) === String(currentUser.id);
+        const displayName = isCustomerView
+          ? session.title || 'New Support Chat'
+          : session.user.name || session.user.email;
+        const isSelected = session.id === selectedSessionId;
+        const lastMessage = session.last_message;
 
-                return (
-                  <button
-                    key={session.id}
-                    type="button"
-                    onClick={() => onSelect(session)}
-                    className={`
+        if (titleOnly) {
+          return (
+            <button
+              key={session.id}
+              type="button"
+              onClick={() => onSelect(session)}
+              title={displayName}
+              className={`
+                w-full px-3 py-2.5 rounded-lg text-left text-sm truncate transition-colors
+                ${isSelected
+                  ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-200 font-medium border border-blue-200 dark:border-blue-800'
+                  : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60 border border-transparent'
+                }
+              `}
+            >
+              {displayName}
+            </button>
+          );
+        }
+
+        return (
+          <button
+            key={session.id}
+            type="button"
+            onClick={() => onSelect(session)}
+            className={`
               w-full flex items-center gap-3 p-3 rounded-lg transition-colors text-left
               ${isSelected
-                      ? 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800'
-                      : 'hover:bg-gray-100 dark:hover:bg-gray-800 border border-transparent'
-                    }
+                ? 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800'
+                : 'hover:bg-gray-100 dark:hover:bg-gray-800 border border-transparent'
+              }
             `}
           >
             <Avatar

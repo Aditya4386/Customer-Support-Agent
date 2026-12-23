@@ -23,7 +23,7 @@ export const AdminChat = () => {
     sendMessage,
     sendTyping,
     reloadSession,
-  } = useChat(sessionId ?? null, true);
+  } = useChat(sessionId ?? null, true, user);
 
   useEffect(() => {
     if (!sessionId && sessions.length > 0 && !sessionsLoading) {

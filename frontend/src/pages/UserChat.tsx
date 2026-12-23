@@ -22,7 +22,7 @@ export const UserChat = () => {
     sendMessage,
     sendTyping,
     requestHandoff,
-  } = useChat(sessionId ?? null, false);
+  } = useChat(sessionId ?? null, false, user);
 
   useEffect(() => {
     if (!sessionId && sessions.length > 0 && !sessionsLoading) {
@@ -74,6 +74,7 @@ export const UserChat = () => {
             selectedSessionId={sessionId}
             isLoading={sessionsLoading && sessions.length === 0}
             emptyMessage="No chats yet"
+            titleOnly={true}
             onSelect={(s) => navigate(`/chat/${s.id}`)}
           />
         </div>

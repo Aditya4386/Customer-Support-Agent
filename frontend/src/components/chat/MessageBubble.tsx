@@ -77,7 +77,12 @@ interface MessageBubbleProps {
             }
           `}
         >
-            <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.content}</p>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">
+            {message.content}
+            {Boolean(message.metadata?.streaming) && (
+              <span className="inline-block w-1.5 h-4 ml-1 align-middle bg-blue-500 animate-pulse rounded-sm" />
+            )}
+          </p>
           </div>
 
             <div className={`flex items-center gap-2 mt-1 text-xs text-gray-500 dark:text-gray-400 ${isOwn ? 'justify-end' : ''}`}>
