@@ -2,7 +2,7 @@
 import os
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
 
@@ -88,19 +88,25 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# Database (PostgreSQL 18; supports DATABASE_URL or individual DB_* env vars)
-DATABASE_URL = os.getenv("DATABASE_URL")
+# Database (PostgreSQL; supports DATABASE_URL or individual DB_* env vars)
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL:
     parsed = urlparse(DATABASE_URL)
+    query_params = parse_qs(parsed.query)
+    db_options = {}
+    if "sslmode" in query_params and query_params["sslmode"]:
+        db_options["sslmode"] = query_params["sslmode"][0]
+
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": parsed.path.lstrip("/") or "customer_support",
-            "USER": parsed.username or "postgres",
-            "PASSWORD": parsed.password or "",
+            "NAME": unquote(parsed.path.lstrip("/")) or "customer_support",
+            "USER": unquote(parsed.username) if parsed.username else "postgres",
+            "PASSWORD": unquote(parsed.password) if parsed.password else "",
             "HOST": parsed.hostname or "localhost",
             "PORT": str(parsed.port or 5432),
             "CONN_HEALTH_CHECKS": True,
+            **({"OPTIONS": db_options} if db_options else {}),
         }
     }
 else:
