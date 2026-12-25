@@ -27,7 +27,7 @@ export interface RegisterData {
   name: string;
   email: string;
   password: string;
-  role: UserRole;
+  role?: UserRole;
 }
 
 export interface LastMessageSummary {

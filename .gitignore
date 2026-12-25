@@ -35,6 +35,9 @@ pnpm-debug.log*
 logs/
 *.log
 
+# Security audit report (never commit to git)
+AUDIT.md
+
 # IDEs & OS files
 .vscode/*
 !.vscode/extensions.json

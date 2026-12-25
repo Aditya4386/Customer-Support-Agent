@@ -4,7 +4,7 @@ from unittest.mock import patch
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -147,6 +147,36 @@ class ChatRESTAPITests(APITestCase):
         resolve_res = self.client.post(reverse("admin-chat-session-resolve", args=[session.id]))
         self.assertEqual(resolve_res.status_code, status.HTTP_200_OK)
         self.assertEqual(resolve_res.data["status"], ChatSession.Status.RESOLVED)
+
+    @override_settings(AI_DAILY_MESSAGE_LIMIT=1)
+    @patch("chat.services.ai_agent_service.generate_reply")
+    def test_daily_ai_quota_enforced_server_side(self, mock_ai):
+        mock_ai.return_value = AIResponse(
+            content="Reply 1",
+            confidence=0.9,
+            needs_handoff=False,
+            provider="gemini",
+        )
+        self.client.force_authenticate(user=self.user)
+        session = ChatSession.objects.create(user=self.user, title="Quota Test")
+
+        first = self.client.post(
+            reverse("chat-message-create", args=[session.id]),
+            {"content": "Question 1"},
+            format="json",
+        )
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertIsNotNone(first.data["ai_reply"])
+
+        second = self.client.post(
+            reverse("chat-message-create", args=[session.id]),
+            {"content": "Question 2"},
+            format="json",
+        )
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(second.data["ai_reply"])
+        self.assertIn("limit", second.data["system_message"]["content"].lower())
+        self.assertEqual(mock_ai.call_count, 1)
 
     def test_auto_handoff_when_user_asks_for_human(self):
         self.client.force_authenticate(user=self.user)

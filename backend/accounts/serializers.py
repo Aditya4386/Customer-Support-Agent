@@ -39,8 +39,6 @@ class RegisterSerializer(serializers.ModelSerializer):
     password_confirm = serializers.CharField(
         write_only=True, required=False, allow_blank=True, style={"input_type": "password"}
     )
-    role = serializers.ChoiceField(choices=User.Role.choices, default=User.Role.USER, required=False)
-
     class Meta:
         model = User
         fields = [
@@ -50,7 +48,6 @@ class RegisterSerializer(serializers.ModelSerializer):
             "name",
             "first_name",
             "last_name",
-            "role",
         ]
         extra_kwargs = {
             "first_name": {"required": False, "allow_blank": True},
@@ -84,13 +81,13 @@ class RegisterSerializer(serializers.ModelSerializer):
             validated_data["last_name"] = parts[1] if len(parts) > 1 else ""
 
         password = validated_data.pop("password")
-        role = validated_data.pop("role", User.Role.USER)
+        validated_data.pop("role", None)  # Public signup can never self-assign admin role
         email = validated_data.pop("email")
 
         user = User.objects.create_user(
             email=email,
             password=password,
-            role=role,
+            role=User.Role.USER,
             **validated_data,
         )
         return user

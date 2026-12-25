@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsAdminRole
+from accounts.throttles import AIMessageRateThrottle
 
 from .models import ChatSession
 from .serializers import (
@@ -128,6 +129,7 @@ class UserMessageCreateView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [AIMessageRateThrottle]
 
     def post(self, request, session_id):
         session = get_object_or_404(ChatSession.objects.select_related("user", "agent"), id=session_id)

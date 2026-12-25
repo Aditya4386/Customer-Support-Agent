@@ -11,7 +11,6 @@ export const Register = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [role, setRole] = useState<'user' | 'admin'>('user');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -35,7 +34,7 @@ export const Register = () => {
     setIsLoading(true);
 
     try {
-      const createdUser = await register({ name, email, password, role });
+      const createdUser = await register({ name, email, password });
       navigate(createdUser.role === 'admin' ? '/admin' : '/dashboard', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed');
@@ -110,41 +109,9 @@ export const Register = () => {
               disabled={isLoading}
             />
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Register as
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setRole('user')}
-                  className={`
-                    p-3 rounded-lg border-2 text-center transition-colors
-                    ${role === 'user'
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                      : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
-                    }
-                  `}
-                >
-                  <div className="font-medium">Customer</div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Get support</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole('admin')}
-                  className={`
-                    p-3 rounded-lg border-2 text-center transition-colors
-                    ${role === 'admin'
-                      ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
-                      : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
-                    }
-                  `}
-                >
-                  <div className="font-medium">Support Agent</div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Help customers</div>
-                </button>
-              </div>
-            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Customer accounts only. Support agent accounts are provisioned by administrators.
+            </p>
 
             <Button type="submit" className="w-full" size="lg" isLoading={isLoading}>
               Create account

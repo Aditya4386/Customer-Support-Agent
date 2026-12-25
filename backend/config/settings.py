@@ -4,6 +4,7 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -25,12 +26,14 @@ def _env_list(name: str, default: list[str]) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY",
-    "django-insecure-change-me-in-production-customer-support-platform",
-)
-
 DEBUG = _env_bool("DJANGO_DEBUG", True)
+
+_env_secret_key = os.getenv("DJANGO_SECRET_KEY", "").strip()
+if not DEBUG and (not _env_secret_key or _env_secret_key.startswith("django-insecure-")):
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY must be set to a strong non-default value when DJANGO_DEBUG=False."
+    )
+SECRET_KEY = _env_secret_key or "django-insecure-local-dev-only-change-in-production"
 
 ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1", "0.0.0.0"])
 RENDER_EXTERNAL_HOSTNAME = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
@@ -148,6 +151,14 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Shared cache backed by PostgreSQL so rate limits persist across restarts
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
+    }
+}
+
 # Django REST Framework
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
@@ -158,6 +169,7 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
+    "NUM_PROXIES": int(os.getenv("DRF_NUM_PROXIES", "1")),
     "DEFAULT_THROTTLE_CLASSES": (
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
@@ -166,6 +178,7 @@ REST_FRAMEWORK = {
         "anon": os.getenv("THROTTLE_ANON", "60/min"),
         "user": os.getenv("THROTTLE_USER", "120/min"),
         "auth": os.getenv("THROTTLE_AUTH", "20/min"),
+        "ai": os.getenv("THROTTLE_AI", "15/min"),
     },
 }
 
@@ -209,6 +222,8 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 GEMINI_TIMEOUT_MS = int(os.getenv("GEMINI_TIMEOUT_MS", "20000"))
 AI_HANDOFF_CONFIDENCE_THRESHOLD = float(os.getenv("AI_HANDOFF_CONFIDENCE_THRESHOLD", "0.4"))
 AI_MAX_CONTEXT_MESSAGES = int(os.getenv("AI_MAX_CONTEXT_MESSAGES", "20"))
+AI_DAILY_MESSAGE_LIMIT = int(os.getenv("AI_DAILY_MESSAGE_LIMIT", "50"))
+AI_WS_RATE_LIMIT_PER_MIN = int(os.getenv("AI_WS_RATE_LIMIT_PER_MIN", "15"))
 
 # Logging (surfaces AI agent & WebSocket warnings cleanly in console)
 LOGGING = {

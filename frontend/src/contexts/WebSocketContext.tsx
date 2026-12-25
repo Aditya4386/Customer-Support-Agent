@@ -50,6 +50,8 @@ interface WebSocketContextType {
 const WebSocketContext = createContext<WebSocketContextType | undefined>(undefined);
 
 const WS_BASE_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8000/ws';
+const MAX_RECONNECT_ATTEMPTS = 5;
+const NON_RETRYABLE_CLOSE_CODES = new Set([4001, 4003]);
 
 export function WebSocketProvider({ children }: { children: ReactNode }) {
   const [isConnected, setIsConnected] = useState(false);
@@ -60,6 +62,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   const wsRef = useRef<WebSocket | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const intentionalCloseRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<(id: string) => void>(() => {});
 
@@ -167,6 +170,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
 
       ws.onopen = () => {
         if (wsRef.current !== ws) return;
+        reconnectAttemptsRef.current = 0;
         setIsConnected(true);
       };
 
@@ -180,18 +184,28 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (wsRef.current === ws) {
           setIsConnected(false);
           wsRef.current = null;
         }
-        if (!intentionalCloseRef.current && sessionIdRef.current === sessionId) {
-          reconnectTimeoutRef.current = setTimeout(() => {
-            if (sessionIdRef.current === sessionId) {
-              connectRef.current(sessionId);
-            }
-          }, 3000);
+        if (
+          intentionalCloseRef.current ||
+          sessionIdRef.current !== sessionId ||
+          NON_RETRYABLE_CLOSE_CODES.has(event.code)
+        ) {
+          return;
         }
+        if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+          return;
+        }
+        const delayMs = Math.min(1000 * 2 ** reconnectAttemptsRef.current, 30000);
+        reconnectAttemptsRef.current += 1;
+        reconnectTimeoutRef.current = setTimeout(() => {
+          if (sessionIdRef.current === sessionId) {
+            connectRef.current(sessionId);
+          }
+        }, delayMs);
       };
 
       ws.onerror = () => {
@@ -208,6 +222,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   const disconnect = useCallback(() => {
     intentionalCloseRef.current = true;
     sessionIdRef.current = null;
+    reconnectAttemptsRef.current = 0;
     clearReconnect();
     if (wsRef.current) {
       wsRef.current.close();

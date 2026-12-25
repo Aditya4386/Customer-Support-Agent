@@ -8,7 +8,7 @@ interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (data: { name: string; email: string; password: string; role: 'user' | 'admin' }) => Promise<User>;
+  register: (data: { name: string; email: string; password: string }) => Promise<User>;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -41,48 +41,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user;
   };
 
-    const register = async (payload: { name: string; email: string; password: string; role: 'user' | 'admin' }) => {
-      const data = await api.register(payload);
-      setUser(data.user);
-      return data.user;
-    };
+  const register = async (payload: { name: string; email: string; password: string }) => {
+    const data = await api.register(payload);
+    setUser(data.user);
+    return data.user;
+  };
 
-    const logout = () => {
+  const logout = () => {
+    api.clearTokens();
+    setUser(null);
+  };
+
+  const refreshUser = async () => {
+    try {
+      const userData = await api.getCurrentUser();
+      setUser(userData);
+    } catch {
       api.clearTokens();
       setUser(null);
-    };
+    }
+  };
 
-    const refreshUser = async () => {
-      try {
-        const userData = await api.getCurrentUser();
-        setUser(userData);
-      } catch {
-        api.clearTokens();
-        setUser(null);
-      }
-    };
-
-    return (
-        <AuthContext.Provider
-          value={{
-            user,
-            isLoading,
-            isAuthenticated: !!user,
-            login,
-            register,
-            logout,
-            refreshUser,
-          }}
-        >
-          {children}
-        </AuthContext.Provider>
-        );
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        isAuthenticated: !!user,
+        login,
+        register,
+        logout,
+        refreshUser,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
-        export function useAuth() {
+export function useAuth() {
   const context = useContext(AuthContext);
-        if (!context) {
+  if (!context) {
     throw new Error('useAuth must be used within an AuthProvider');
   }
-        return context;
+  return context;
 }

@@ -28,6 +28,23 @@ class AuthAPITests(APITestCase):
         self.assertEqual(response.data["user"]["last_name"], "Tester")
         self.assertEqual(response.data["user"]["role"], "user")
 
+    def test_register_cannot_self_promote_to_admin(self):
+        response = self.client.post(
+            reverse("auth-register"),
+            {
+                "name": "Sneaky User",
+                "email": "sneaky@example.com",
+                "password": "StrongPassword!123",
+                "role": "admin",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["user"]["role"], "user")
+        created = User.objects.get(email="sneaky@example.com")
+        self.assertEqual(created.role, User.Role.USER)
+        self.assertFalse(created.is_admin_role)
+
     def test_register_duplicate_email_fails(self):
         User.objects.create_user(email="dup@example.com", password="StrongPassword!123")
         response = self.client.post(
