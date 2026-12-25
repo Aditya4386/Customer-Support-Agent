@@ -110,7 +110,10 @@ export const Register = () => {
             />
 
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Customer accounts only. Support agent accounts are provisioned by administrators.
+              Customer accounts only. By creating an account, you agree to our{' '}
+              <Link to="/terms" className="text-blue-600 dark:text-blue-400 hover:underline">Terms</Link>{' '}
+              and{' '}
+              <Link to="/privacy" className="text-blue-600 dark:text-blue-400 hover:underline">Privacy Policy</Link>.
             </p>
 
             <Button type="submit" className="w-full" size="lg" isLoading={isLoading}>

@@ -119,7 +119,12 @@ class UserSessionDetailView(APIView):
                 {"detail": "You do not have permission to view this chat session."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        return Response(ChatSessionDetailSerializer(session).data, status=status.HTTP_200_OK)
+        return Response(
+            ChatSessionDetailSerializer(
+                session, context={"is_admin": request.user.is_admin_role}
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class UserMessageCreateView(APIView):
@@ -249,7 +254,10 @@ class AdminSessionDetailView(APIView):
             ChatSession.objects.select_related("user", "agent").prefetch_related("messages__sender"),
             id=session_id,
         )
-        return Response(ChatSessionDetailSerializer(session).data, status=status.HTTP_200_OK)
+        return Response(
+            ChatSessionDetailSerializer(session, context={"is_admin": True}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class AdminSessionAssignView(APIView):

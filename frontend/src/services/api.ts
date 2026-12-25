@@ -130,6 +130,28 @@ class ApiService {
         return this.request<User>('/auth/me/');
       }
 
+  async logout(): Promise<void> {
+        if (this.refreshToken && this.accessToken) {
+          try {
+            await this.request('/auth/logout/', {
+              method: 'POST',
+              body: JSON.stringify({ refresh: this.refreshToken }),
+            }, false);
+          } catch {
+            // Proceed with clearing local tokens even if server call fails
+          }
+        }
+        this.clearTokens();
+      }
+
+  async deleteAccount(password: string): Promise<void> {
+        await this.request('/auth/me/', {
+          method: 'DELETE',
+          body: JSON.stringify({ password }),
+        }, false);
+        this.clearTokens();
+      }
+
   // User chat endpoints
   async getUserSessions(): Promise<PaginatedResponse<ChatSession>> {
         return this.request<PaginatedResponse<ChatSession>>('/chat/sessions/');

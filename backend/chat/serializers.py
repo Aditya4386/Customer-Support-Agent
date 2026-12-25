@@ -5,6 +5,9 @@ from accounts.serializers import UserSerializer
 
 from .models import ChatSession, Message
 
+MAX_SESSION_MESSAGES = 200
+INTERNAL_METADATA_KEYS = {"provider", "model", "confidence", "trigger", "needs_handoff", "topic"}
+
 
 class MessageSerializer(serializers.ModelSerializer):
     """Serialized representation of a chat message."""
@@ -12,6 +15,7 @@ class MessageSerializer(serializers.ModelSerializer):
     sender = UserSerializer(read_only=True)
     sender_type = serializers.SerializerMethodField()
     sender_name = serializers.SerializerMethodField()
+    metadata = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
@@ -27,6 +31,13 @@ class MessageSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "session", "sender", "sender_type", "sender_name", "created_at"]
+
+    def get_metadata(self, obj) -> dict:
+        meta = dict(obj.metadata or {})
+        if not self.context.get("is_admin", False):
+            for key in INTERNAL_METADATA_KEYS:
+                meta.pop(key, None)
+        return meta
 
     def get_sender_type(self, obj) -> str:
         if obj.metadata and obj.metadata.get("sender_type"):
@@ -111,12 +122,19 @@ class ChatSessionSerializer(serializers.ModelSerializer):
 
 
 class ChatSessionDetailSerializer(ChatSessionSerializer):
-    """Detailed serializer including session messages."""
+    """Detailed serializer including the most recent session messages (capped)."""
 
-    messages = MessageSerializer(many=True, read_only=True)
+    messages = serializers.SerializerMethodField()
 
     class Meta(ChatSessionSerializer.Meta):
         fields = ChatSessionSerializer.Meta.fields + ["messages"]
+
+    def get_messages(self, obj):
+        total = obj.messages.count()
+        qs = obj.messages.select_related("sender").order_by("created_at")
+        if total > MAX_SESSION_MESSAGES:
+            qs = qs[total - MAX_SESSION_MESSAGES :]
+        return MessageSerializer(qs, many=True, context=self.context).data
 
 
 class CreateSessionSerializer(serializers.Serializer):

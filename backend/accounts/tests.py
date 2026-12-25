@@ -97,6 +97,55 @@ class AuthAPITests(APITestCase):
         )
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_login_lockout_after_five_failures(self):
+        User.objects.create_user(email="lock@example.com", password="StrongPassword!123")
+        for _ in range(5):
+            r = self.client.post(
+                reverse("auth-login"),
+                {"email": "lock@example.com", "password": "wrong"},
+                format="json",
+            )
+            self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Even valid password is blocked during lockout window
+        blocked = self.client.post(
+            reverse("auth-login"),
+            {"email": "lock@example.com", "password": "StrongPassword!123"},
+            format="json",
+        )
+        self.assertEqual(blocked.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_logout_blacklists_refresh_token(self):
+        User.objects.create_user(email="logout@example.com", password="StrongPassword!123")
+        login_res = self.client.post(
+            reverse("auth-login"),
+            {"email": "logout@example.com", "password": "StrongPassword!123"},
+            format="json",
+        )
+        access = login_res.data["access"]
+        refresh = login_res.data["refresh"]
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        out_res = self.client.post(reverse("auth-logout"), {"refresh": refresh}, format="json")
+        self.assertEqual(out_res.status_code, status.HTTP_200_OK)
+
+        # Reusing the logged-out refresh token must fail
+        self.client.credentials()
+        ref_res = self.client.post(reverse("auth-refresh"), {"refresh": refresh}, format="json")
+        self.assertEqual(ref_res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_delete_account_requires_password_and_cascades(self):
+        user = User.objects.create_user(email="delme@example.com", password="StrongPassword!123")
+        self.client.force_authenticate(user=user)
+
+        bad = self.client.delete(reverse("auth-me"), {"password": "wrong"}, format="json")
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(User.objects.filter(id=user.id).exists())
+
+        ok = self.client.delete(reverse("auth-me"), {"password": "StrongPassword!123"}, format="json")
+        self.assertEqual(ok.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(User.objects.filter(id=user.id).exists())
+
     def test_agents_endpoint_requires_admin_role(self):
         customer = User.objects.create_user(email="cust@example.com", password="StrongPassword!123", role="user")
         agent = User.objects.create_user(

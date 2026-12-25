@@ -68,6 +68,17 @@ class ChatRESTAPITests(APITestCase):
         detail_res = self.client.get(reverse("chat-session-detail", args=[session_id]))
         self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
         self.assertEqual(len(detail_res.data["messages"]), 2)
+        # Customer view must strip internal AI metadata (provider, model, confidence)
+        ai_meta = detail_res.data["messages"][1]["metadata"]
+        self.assertNotIn("provider", ai_meta)
+        self.assertNotIn("model", ai_meta)
+        self.assertNotIn("confidence", ai_meta)
+
+        # Admin view retains internal AI metadata
+        self.client.force_authenticate(user=self.admin)
+        admin_detail = self.client.get(reverse("admin-chat-session-detail", args=[session_id]))
+        self.assertEqual(admin_detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(admin_detail.data["messages"][1]["metadata"]["provider"], "gemini")
 
     def test_user_isolation_and_admin_permissions(self):
         session = ChatSession.objects.create(user=self.user, title="Private Session")

@@ -9,7 +9,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<User>;
   register: (data: { name: string; email: string; password: string }) => Promise<User>;
-  logout: () => void;
+  logout: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -47,8 +48,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user;
   };
 
-  const logout = () => {
-    api.clearTokens();
+  const logout = async () => {
+    await api.logout();
+    setUser(null);
+  };
+
+  const deleteAccount = async (password: string) => {
+    await api.deleteAccount(password);
     setUser(null);
   };
 
@@ -71,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        deleteAccount,
         refreshUser,
       }}
     >

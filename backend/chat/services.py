@@ -33,6 +33,7 @@ def check_ai_usage_allowed(user) -> tuple[bool, str | None]:
     cache_key = f"ai_rate:{user.id}:{minute_bucket}"
     current_count = cache.get(cache_key, 0)
     if current_count >= per_min_limit:
+        logger.warning("chat.ai_rate_limited user_id=%s", user.id)
         return False, "You're sending messages too quickly. Please wait a minute and try again."
     if current_count == 0:
         cache.set(cache_key, 1, timeout=70)
@@ -52,6 +53,7 @@ def check_ai_usage_allowed(user) -> tuple[bool, str | None]:
             created_at__gte=since,
         ).count()
         if used_today >= daily_limit:
+            logger.warning("chat.ai_daily_quota_exceeded user_id=%s limit=%s", user.id, daily_limit)
             return (
                 False,
                 f"Daily AI message limit ({daily_limit}) reached. Please request a human agent or try again later.",
@@ -178,6 +180,12 @@ def trigger_handoff(
     }
     broadcast_to_session(session.id, "session_status_changed", status_payload)
     broadcast_to_admins("session_status_changed", status_payload)
+    logger.info(
+        "chat.handoff_requested session_id=%s user_id=%s reason=%s",
+        session.id,
+        getattr(requested_by, "id", None),
+        handoff_note,
+    )
     return handoff_msg, handoff_data
 
 
@@ -207,6 +215,7 @@ def assign_agent_to_session(session: ChatSession, agent) -> dict:
     broadcast_to_session(session.id, "agent_assigned", agent_payload)
     broadcast_to_session(session.id, "session_status_changed", agent_payload)
     broadcast_to_admins("agent_assigned", agent_payload)
+    logger.info("chat.agent_assigned session_id=%s agent_id=%s", session.id, agent.id)
     return session_data
 
 
@@ -232,6 +241,7 @@ def resolve_session(session: ChatSession, resolved_by) -> dict:
     }
     broadcast_to_session(session.id, "session_status_changed", status_payload)
     broadcast_to_admins("session_status_changed", status_payload)
+    logger.info("chat.session_resolved session_id=%s resolved_by=%s", session.id, resolved_by.id)
     return session_data
 
 

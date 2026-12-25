@@ -235,6 +235,11 @@ LOGGING = {
         },
     },
     "loggers": {
+        "accounts": {
+            "handlers": ["console"],
+            "level": os.getenv("LOG_LEVEL", "INFO"),
+            "propagate": False,
+        },
         "ai_agent": {
             "handlers": ["console"],
             "level": os.getenv("LOG_LEVEL", "INFO"),

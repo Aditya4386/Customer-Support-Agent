@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { WebSocketProvider } from './contexts/WebSocketContext';
 import { AdminChat } from './pages/AdminChat';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { PrivacyPolicy, TermsOfService } from './pages/Legal';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { UserChat } from './pages/UserChat';
@@ -62,6 +63,8 @@ import { UserDashboard } from './pages/UserDashboard';
             <WebSocketProvider>
               <Routes>
                 <Route path="/" element={<RootRedirect />} />
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/terms" element={<TermsOfService />} />
 
                 <Route
                   path="/login"

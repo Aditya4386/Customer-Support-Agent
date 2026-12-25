@@ -1,19 +1,40 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
+import { Input } from '../components/Input';
 import { SessionList } from '../components/chat/SessionList';
 import { useAuth } from '../contexts/AuthContext';
 import { useUserSessions } from '../hooks/useChat';
 
 export const UserDashboard = () => {
-  const { user } = useAuth();
+  const { user, deleteAccount } = useAuth();
   const navigate = useNavigate();
   const { sessions, isLoading, error, createSession } = useUserSessions();
+
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const handleNewChat = async () => {
     const created = await createSession();
     if (created) {
       navigate(`/chat/${created.id}`);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError('');
+    setIsDeleting(true);
+    try {
+      await deleteAccount(deletePassword);
+      navigate('/login', { replace: true });
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete account');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -72,6 +93,55 @@ export const UserDashboard = () => {
             onSelect={(session) => navigate(`/chat/${session.id}`)}
           />
         </div>
+      </Card>
+
+      <Card padding="sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Delete Account</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Permanently remove your account and all chat history.
+            </p>
+          </div>
+          {!showDeleteConfirm && (
+            <Button variant="danger" size="sm" onClick={() => setShowDeleteConfirm(true)}>
+              Delete Account
+            </Button>
+          )}
+        </div>
+
+        {showDeleteConfirm && (
+          <form onSubmit={handleDeleteAccount} className="mt-4 space-y-3 max-w-sm">
+            {deleteError && (
+              <p className="text-xs text-red-600 dark:text-red-400" role="alert">{deleteError}</p>
+            )}
+            <Input
+              label="Confirm your password"
+              type="password"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              required
+              disabled={isDeleting}
+            />
+            <div className="flex gap-2">
+              <Button type="submit" variant="danger" size="sm" isLoading={isDeleting}>
+                Confirm Delete
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setShowDeleteConfirm(false);
+                  setDeletePassword('');
+                  setDeleteError('');
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
       </Card>
     </div>
   );
